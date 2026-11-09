@@ -38,6 +38,7 @@ import {
 import { toast } from "sonner";
 import { useActiveProvider } from "@/hooks/useActiveProvider";
 import { NoProviderWarning } from "@/components/NoProviderWarning";
+import { SetNameFields } from "@/components/SetNameFields";
 import { useAppStore } from "@/lib/store";
 import type { GenerationJobState } from "@/types";
 import { batchSizes, MAX_QUESTIONS } from "@/lib/topic-batches";
@@ -126,6 +127,9 @@ function CreatePageInner() {
   const [defaultSubject, setDefaultSubject] = useState("");
   const [defaultLesson, setDefaultLesson] = useState("");
   const [defaultTags, setDefaultTags] = useState(""); // comma-separated
+  // Bank set + folder the generated questions are filed under (optional).
+  const [setName, setSetName] = useState("");
+  const [folder, setFolder] = useState("");
   const [purpose, setPurpose] = useState<QuestionPurpose>(DEFAULT_PURPOSE);
   const [style, setStyle] = useState<QuestionStyle>(DEFAULT_STYLE);
 
@@ -182,8 +186,13 @@ function CreatePageInner() {
 
   // ── Shared helpers ────────────────────────────────────────────────────
 
+  // The title the quiz is saved under; a folder with no set name uses it too.
+  const quizTitle = title || (tab === "topic" ? topicName : docInfo?.filename || "Untitled quiz");
+
   const commonGenerateBody = () => ({
-    title: title || (tab === "topic" ? topicName : docInfo?.filename || "Untitled quiz"),
+    title: quizTitle,
+    setName: setName.trim() || undefined,
+    folder: folder.trim() || undefined,
     settings: settingsPayload(),
     provider,
     temperature: systemSettings.temperature ?? 0.3,
@@ -684,6 +693,17 @@ function CreatePageInner() {
                   placeholder="Tags (comma-separated)"
                 />
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Set and folder in the bank (optional)</Label>
+              <SetNameFields
+                name={setName}
+                folder={folder}
+                onNameChange={setSetName}
+                onFolderChange={setFolder}
+                fallbackName={quizTitle}
+              />
             </div>
 
             <div className="flex items-center gap-3">

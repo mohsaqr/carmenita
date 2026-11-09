@@ -74,6 +74,11 @@ interface BatchSource {
   defaultSubject?: string | null;
   defaultLesson?: string | null;
   defaultTags?: string[];
+  /**
+   * The user's question set these questions join (see `writeIntoSet` in
+   * question-sets.ts); null/omitted keeps them outside any set.
+   */
+  setId?: string | null;
 }
 
 /**
@@ -90,6 +95,7 @@ function buildQuestionRows(batch: BatchSource, now: string) {
     defaultSubject,
     defaultLesson,
     defaultTags = [],
+    setId = null,
   } = batch;
 
   const normalizedDefaultSubject =
@@ -134,6 +140,7 @@ function buildQuestionRows(batch: BatchSource, now: string) {
     sourceLabel: sourceLabel ?? null,
     createdAt: now,
     userId,
+    setId,
     _idx: idx,
   }));
 }

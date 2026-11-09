@@ -10,11 +10,13 @@ import { resolvePrompt } from "@/lib/settings-store";
 import { requireUser } from "@/lib/auth";
 import { startJob } from "@/lib/generation-jobs";
 import { noteLog, withLog } from "@/lib/request-log";
+import { generationSetTarget, writeIntoSet } from "@/lib/question-sets";
 
 /**
  * POST /api/generate-quiz
  *
- * Body: { documentId, title, settings, provider, temperature?, systemPromptOverride?, defaultSubject?, defaultLesson?, defaultTags?, customInstructions? }
+ * Body: { documentId, title, settings, provider, temperature?, systemPromptOverride?, defaultSubject?, defaultLesson?, defaultTags?, customInstructions?, setName?, folder? }
+ * `setName` / `folder` file the questions in a bank set (generationSetTarget).
  * Returns 202 { jobId } — poll `GET /api/generate-quiz/jobs/[jobId]` for
  * progress and, when done, { quizId, questionCount, dropped }.
  *
@@ -60,7 +62,10 @@ async function handlePOST(req: NextRequest) {
     defaultLesson,
     defaultTags,
     customInstructions,
+    setName,
+    folder,
   } = parsed.data;
+  const setTarget = generationSetTarget({ setName, folder, title });
 
   const doc = db
     .select()
@@ -105,19 +110,22 @@ async function handlePOST(req: NextRequest) {
           : "No questions were generated — the LLM output was empty or malformed.",
       );
     }
-    const { quizId, questionCount } = insertQuizAndQuestions({
-      userId,
-      title,
-      settings,
-      provider,
-      parsedQuestions,
-      sourceType: "document",
-      sourceDocumentId: documentId,
-      sourceLabel: doc.filename,
-      defaultSubject,
-      defaultLesson,
-      defaultTags,
-    });
+    const { quizId, questionCount } = writeIntoSet(userId, setTarget, (setId) =>
+      insertQuizAndQuestions({
+        userId,
+        title,
+        settings,
+        provider,
+        parsedQuestions,
+        sourceType: "document",
+        sourceDocumentId: documentId,
+        sourceLabel: doc.filename,
+        defaultSubject,
+        defaultLesson,
+        defaultTags,
+        setId,
+      }),
+    );
     return { quizId, questionCount, dropped };
   }, { file: doc.filename, chars: doc.charCount, questions: settings.questionCount, model });
 

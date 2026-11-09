@@ -161,6 +161,32 @@ describe("POST /api/generate-from-topic in batches", () => {
     expect(count).toEqual({ n: mine.questionCount });
   });
 
+  it("files every batch of a run in the one set, and none for a foreign quiz", async () => {
+    stubClaude([]);
+    const carol = auth.upsertUser("Carol", "carol-pass-1");
+    const carolToken = auth.createSession(carol.id).token;
+    const filed = { setName: "SSRI drill", folder: "Pharmacology" };
+    const setsOf = (userId: string) =>
+      sqlite.prepare("select id, name, folder, question_count from question_sets where user_id = ?").all(userId);
+
+    const first = await (await post(carolToken, { ...filed, batchCount: 20 })).json();
+    const second = await (await post(carolToken, {
+      ...filed, batchCount: 5, appendToQuizId: first.quizId, avoid: first.questions,
+    })).json();
+    const total = first.questionCount + second.questionCount;
+    expect(setsOf(carol.id)).toMatchObject([{ name: "SSRI drill", folder: "Pharmacology", question_count: total }]);
+    const inSet = sqlite
+      .prepare(`SELECT count(*) n FROM quiz_questions qq JOIN questions q ON q.id = qq.question_id
+                JOIN question_sets s ON s.id = q.set_id WHERE qq.quiz_id = ? AND s.user_id = ?`)
+      .get(first.quizId, carol.id);
+    expect(inSet).toEqual({ n: total });
+
+    // Bob appending to Carol's quiz: 404, and no empty set left in Bob's bank.
+    const res = await post(bobToken, { ...filed, batchCount: 3, appendToQuizId: first.quizId });
+    expect(res.status).toBe(404);
+    expect(setsOf(bob.id)).toEqual([]);
+  });
+
   it("drops a true/false item the model wrote anyway (generation never asks for one)", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => {
       const items = [

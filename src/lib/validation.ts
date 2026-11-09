@@ -64,7 +64,18 @@ export const CreateDocumentSchema = z.object({
 // /api/generate-quiz
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Where generated questions are filed in the bank (every generation route).
+ * A set name puts them in that set; a folder alone names the set after the
+ * quiz title; neither leaves them outside any set, as before.
+ */
+const GenerationSetFields = {
+  setName: z.string().trim().max(200).optional(),
+  folder: z.string().trim().max(200).nullable().optional(),
+};
+
 export const GenerateQuizSchema = z.object({
+  ...GenerationSetFields,
   documentId: z.string().min(1),
   title: z.string().min(1).max(200),
   settings: QuizSettingsSchema,
@@ -88,6 +99,7 @@ export const GenerateQuizSchema = z.object({
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const GenerateFromTopicSchema = z.object({
+  ...GenerationSetFields,
   topic: z.string().min(1).max(500),
   title: z.string().min(1).max(200),
   subject: z.string().max(200).optional(),

@@ -5,6 +5,7 @@ import { appendQuestionsToQuiz, insertQuizAndQuestions } from "@/lib/db-helpers"
 import { resolvePrompt } from "@/lib/settings-store";
 import { requireUser } from "@/lib/auth";
 import { noteLog, withLog } from "@/lib/request-log";
+import { generationSetTarget, writeIntoSet } from "@/lib/question-sets";
 
 /**
  * POST /api/generate-from-topic
@@ -16,8 +17,10 @@ import { noteLog, withLog } from "@/lib/request-log";
  *   topic, title, subject?, level?, objectives?, customInstructions?,
  *   settings, provider, temperature?, systemPromptOverride?,
  *   defaultSubject?, defaultLesson?, defaultTags?,
- *   batchCount?, appendToQuizId?, avoid?
+ *   batchCount?, appendToQuizId?, avoid?, setName?, folder?
  * }
+ * `setName` / `folder` file the questions in a bank set; every batch of a
+ * run sends the same pair, so they all land in the one set.
  * Returns: { quizId, questionCount, questions, dropped } — `questions` is
  * this batch's question texts, which the client passes back as `avoid`;
  * `dropped` counts what the quality gate left out (question-quality.ts).
@@ -75,6 +78,8 @@ async function handlePOST(req: NextRequest) {
     batchCount,
     appendToQuizId,
     avoid,
+    setName,
+    folder,
   } = parsed.data;
 
   noteLog({
@@ -140,9 +145,11 @@ async function handlePOST(req: NextRequest) {
     defaultTags,
   };
 
-  const result = appendToQuizId
-    ? appendQuestionsToQuiz({ ...batch, quizId: appendToQuizId })
-    : insertQuizAndQuestions({ ...batch, title, settings, provider });
+  const result = writeIntoSet(userId, generationSetTarget({ setName, folder, title }), (setId) =>
+    appendToQuizId
+      ? appendQuestionsToQuiz({ ...batch, setId, quizId: appendToQuizId })
+      : insertQuizAndQuestions({ ...batch, setId, title, settings, provider }),
+  );
   if (!result) {
     return NextResponse.json({ error: "Quiz not found" }, { status: 404 });
   }

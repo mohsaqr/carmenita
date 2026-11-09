@@ -1,0 +1,10 @@
+# How carmenita is tested on the Mac mini (ci VM). Run in the repo: mini-ci [job]
+#   job NAME COMMAND (first = default) · env KEY=VALUE · sibling ../DIR · include PATH
+#   fetch PATH · node mac|X.Y.Z|system (mac = the same Node version as this Mac)
+node mac
+
+job test npm test
+job types npm run typecheck
+job lint npm run lint
+# The pre-commit gate in one run.
+job gate sh -c "npm run typecheck && npm run lint && npm test"

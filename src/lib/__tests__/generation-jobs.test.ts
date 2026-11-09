@@ -31,6 +31,7 @@ const jobs = await import("@/lib/generation-jobs");
 const { pollGenerationJob, readJson } = await import("@/lib/generation-poll");
 const generateRoute = await import("@/app/api/generate-quiz/route");
 const jobRoute = await import("@/app/api/generate-quiz/jobs/[id]/route");
+const sets = await import("@/lib/question-sets");
 
 afterAll(() => {
   sqlite.close();
@@ -229,6 +230,55 @@ describe("POST /api/generate-quiz + GET /api/generate-quiz/jobs/[id]", () => {
     expect(linked).toEqual(Array(3).fill({ source_type: "document", user_id: alice.id }));
   });
 
+  /** Run one generation to the end; returns the finished job's payload. */
+  async function generate(token: string, userId: string, extra: Record<string, unknown>) {
+    stubProvider(5);
+    const res = await generateRoute.POST(req("/api/generate-quiz", token, { ...body(insertDoc(userId)), ...extra }));
+    const { jobId } = await res.json();
+    await vi.waitFor(async () => {
+      const r = await jobRoute.GET(req(`/api/generate-quiz/jobs/${jobId}`, token), params(jobId));
+      expect((await r.json()).status).toBe("done");
+    }, { timeout: 2000 });
+    return (await jobRoute.GET(req(`/api/generate-quiz/jobs/${jobId}`, token), params(jobId))).json();
+  }
+  const setsOf = (userId: string) =>
+    sqlite.prepare("select id, name, folder, question_count from question_sets where user_id = ? order by created_at")
+      .all(userId) as Array<{ id: string; name: string; folder: string | null; question_count: number }>;
+  const setIdsOfQuiz = (quizId: string) =>
+    (sqlite.prepare("select q.set_id from quiz_questions qq join questions q on q.id = qq.question_id where qq.quiz_id = ?")
+      .all(quizId) as Array<{ set_id: string | null }>).map((r) => r.set_id);
+
+  it("files the questions in the named set and folder, and adds to it on a second run", async () => {
+    const carol = auth.upsertUser("Carol", "carol-pass-1");
+    const token = auth.createSession(carol.id).token;
+
+    const first = await generate(token, carol.id, { setName: "Lecture 5", folder: "Pathology" });
+    const [set, ...others] = setsOf(carol.id);
+    expect(others).toEqual([]);
+    expect(set).toMatchObject({ name: "Lecture 5", folder: "Pathology", question_count: first.questionCount });
+    expect(setIdsOfQuiz(first.quizId)).toEqual(Array(first.questionCount).fill(set.id));
+
+    // Same name + folder in another case: the same set, not a duplicate.
+    const second = await generate(token, carol.id, { setName: "lecture 5", folder: "pathology" });
+    expect(setsOf(carol.id)).toEqual([{ ...set, question_count: first.questionCount + second.questionCount }]);
+    expect(setIdsOfQuiz(second.quizId)).toEqual(Array(second.questionCount).fill(set.id));
+  });
+
+  it("names the set after the quiz title when only a folder is given", async () => {
+    const dave = auth.upsertUser("Dave", "dave-pass-12");
+    const token = auth.createSession(dave.id).token;
+    const done = await generate(token, dave.id, { folder: "Cardiology" });
+    expect(setsOf(dave.id)).toMatchObject([{ name: "Lecture", folder: "Cardiology", question_count: done.questionCount }]);
+  });
+
+  it("keeps the questions outside any set when neither is given", async () => {
+    const erin = auth.upsertUser("Erin", "erin-pass-12");
+    const token = auth.createSession(erin.id).token;
+    const done = await generate(token, erin.id, { setName: "   " });
+    expect(setsOf(erin.id)).toEqual([]);
+    expect(setIdsOfQuiz(done.quizId)).toEqual(Array(done.questionCount).fill(null));
+  });
+
   it("still answers 404 straight away for another user's document", async () => {
     const res = await generateRoute.POST(req("/api/generate-quiz", bobToken, body(insertDoc(alice.id))));
     expect(res.status).toBe(404);
@@ -326,5 +376,34 @@ describe("planGeneration (more questions)", () => {
     expect(MAX_QUESTIONS).toBe(200);
     expect(QuizSettingsSchema.safeParse({ ...settings, questionCount: 200 }).success).toBe(true);
     expect(QuizSettingsSchema.safeParse({ ...settings, questionCount: 201 }).success).toBe(false);
+  });
+});
+
+describe("generationSetTarget / writeIntoSet", () => {
+  it("resolves set name, folder and the quiz-title fallback", () => {
+    const t = sets.generationSetTarget;
+    expect(t({ title: "Quiz" })).toBeNull();
+    expect(t({ setName: "  ", folder: " ", title: "Quiz" })).toBeNull();
+    expect(t({ setName: " S ", title: "Quiz" })).toEqual({ name: "S", folder: null });
+    expect(t({ folder: " F ", title: " Quiz " })).toEqual({ name: "Quiz", folder: "F" });
+    expect(t({ setName: "S", folder: "F", title: "Quiz" })).toEqual({ name: "S", folder: "F" });
+  });
+
+  it("leaves no set behind when the write fails or writes nothing", () => {
+    const frank = auth.upsertUser("Frank", "frank-pass-1");
+    const count = () => sqlite.prepare("select count(*) n from question_sets where user_id = ?").get(frank.id);
+    const target = { name: "Ghost", folder: null };
+
+    expect(() => sets.writeIntoSet(frank.id, target, () => { throw new Error("insert failed"); })).toThrow("insert failed");
+    expect(count()).toEqual({ n: 0 });
+
+    expect(sets.writeIntoSet(frank.id, target, () => null)).toBeNull();
+    expect(count()).toEqual({ n: 0 });
+
+    // A write that succeeds keeps the set and receives its id; no target passes null.
+    const id = sets.writeIntoSet(frank.id, target, (setId) => setId);
+    expect(sets.ownsSet(frank.id, String(id))).toBe(true);
+    expect(sets.writeIntoSet(frank.id, null, (setId) => setId)).toBeNull();
+    expect(count()).toEqual({ n: 1 });
   });
 });

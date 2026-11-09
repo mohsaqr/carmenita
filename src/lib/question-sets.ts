@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, sql, TransactionRollbackError } from "drizzle-orm";
 import { db } from "@/db/client";
 import { questionSets, questions } from "@/db/schema";
 import { insertQuestionRows } from "@/lib/db-helpers";
@@ -124,6 +124,52 @@ export function findOrCreateSet(
     .values({ id, name: trimmed, folder: f, createdAt: new Date().toISOString(), userId })
     .run();
   return { id, created: true };
+}
+
+/** A set to file questions under: its name and (optional) folder. */
+export interface SetTarget {
+  name: string;
+  folder: string | null;
+}
+
+/**
+ * The set a generation run files its questions under, from the request's
+ * optional `setName` / `folder`. A folder with no set name uses the quiz
+ * title as the set name (a folder is a label on a set, so a set is needed);
+ * neither gives null: the questions stay outside any set.
+ */
+export function generationSetTarget(input: {
+  setName?: string | null;
+  folder?: string | null;
+  title: string;
+}): SetTarget | null {
+  const folder = normalizeFolder(input.folder);
+  const name = (input.setName ?? "").trim() || (folder ? input.title.trim() : "");
+  return name ? { name, folder } : null;
+}
+
+/**
+ * Run `write` with the id of the user's set for `target` (found or
+ * created), in one transaction: a failed write leaves no empty set behind,
+ * and neither does a write that returns null (nothing written).
+ * With no target, `write(null)` runs as it is.
+ */
+export function writeIntoSet<T>(
+  userId: string,
+  target: SetTarget | null,
+  write: (setId: string | null) => T,
+): T {
+  if (!target) return write(null);
+  try {
+    return db.transaction((tx) => {
+      const written = write(findOrCreateSet(userId, target.name, target.folder).id);
+      if (written === null) tx.rollback();
+      return written;
+    });
+  } catch (err) {
+    if (err instanceof TransactionRollbackError) return null as T;
+    throw err;
+  }
 }
 
 export function updateSet(

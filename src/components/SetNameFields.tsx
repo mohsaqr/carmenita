@@ -24,6 +24,12 @@ interface SetNameFieldsProps {
   onFolderChange: (folder: string) => void;
   /** When editing an existing set, ignore it in the "adds to existing set" hint. */
   excludeSetId?: string;
+  /**
+   * Makes the set name optional (generation, where filing in a set is a
+   * choice): the name a blank set-name field falls back to once a folder
+   * is typed — the quiz title.
+   */
+  fallbackName?: string;
 }
 
 /**
@@ -37,6 +43,7 @@ export function SetNameFields({
   onNameChange,
   onFolderChange,
   excludeSetId,
+  fallbackName,
 }: SetNameFieldsProps) {
   const uid = useId();
   const [sets, setSets] = useState<SetSummary[]>([]);
@@ -58,10 +65,14 @@ export function SetNameFields({
 
   const folders = [...new Set(sets.map((s) => s.folder).filter((f): f is string => !!f))];
   const setNames = [...new Set(sets.map((s) => s.name))];
+  const optional = fallbackName !== undefined;
+  // Same rule as the server's generationSetTarget().
+  const effectiveName = name.trim() || (optional && folder.trim() ? fallbackName.trim() : "");
   const existing = sets.find(
     (s) =>
       s.id !== excludeSetId &&
-      s.name.toLowerCase() === name.trim().toLowerCase() &&
+      !!effectiveName &&
+      s.name.toLowerCase() === effectiveName.toLowerCase() &&
       (s.folder ?? "").toLowerCase() === folder.trim().toLowerCase(),
   );
 
@@ -70,16 +81,16 @@ export function SetNameFields({
       <div className="space-y-1.5">
         <Label htmlFor={`${uid}-name`} className="flex items-center gap-1.5">
           <Layers className="h-3.5 w-3.5" />
-          Set name <span className="text-destructive">*</span>
+          Set name {optional ? "(optional)" : <span className="text-destructive">*</span>}
         </Label>
         <Input
           id={`${uid}-name`}
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
-          placeholder="e.g. Chapter 3 — Inflammation"
+          placeholder={(optional && fallbackName.trim()) || "e.g. Chapter 3 — Inflammation"}
           list={`${uid}-names`}
-          required
-          aria-required
+          required={!optional}
+          aria-required={!optional}
         />
         <datalist id={`${uid}-names`}>
           {setNames.map((n) => (
@@ -90,8 +101,12 @@ export function SetNameFields({
           {existing
             ? excludeSetId
               ? "Another set in this folder already has this name."
-              : `Adds to the existing set (${existing.questionCount} questions).`
-            : "Required: names this batch so you can find, move or delete it later."}
+              : `Adds to the existing set${name.trim() ? "" : ` "${existing.name}"`} (${existing.questionCount} questions).`
+            : !optional
+              ? "Required: names this batch so you can find, move or delete it later."
+              : effectiveName && !name.trim()
+                ? `Left blank, the set is named "${effectiveName}".`
+                : "Files the generated questions in a set in your bank. Leave both blank to keep them outside any set."}
         </p>
       </div>
       <div className="space-y-1.5">
