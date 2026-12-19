@@ -9,8 +9,11 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const pathname = usePathname();
 
-  // The login page renders full-screen, without app chrome.
-  if (pathname === "/login") return <>{children}</>;
+  // The login and privacy pages render full-screen, without app chrome:
+  // both are read signed out, and the header and sidebar call signed-in
+  // APIs. The static export (trailingSlash) may report "/privacy/".
+  const bare = pathname?.replace(/\/$/, "");
+  if (bare === "/login" || bare === "/privacy") return <>{children}</>;
 
   return (
     <div className="flex min-h-screen w-full">

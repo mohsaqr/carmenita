@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Lock } from "lucide-react";
 
@@ -91,6 +92,11 @@ function LoginForm() {
       >
         {pending ? "Signing in…" : "Sign in"}
       </Button>
+      <p className="text-center text-xs text-muted-foreground">
+        <Link href="/privacy" className="underline underline-offset-2 hover:text-foreground">
+          Privacy notice
+        </Link>
+      </p>
     </form>
   );
 }

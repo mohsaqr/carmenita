@@ -249,6 +249,11 @@ describe("login proxy", () => {
     expect(proxy(new NextRequest("http://localhost/api/health/x")).status).toBe(401);
   });
 
+  it("lets the privacy notice through while signed out, and nothing beneath it", () => {
+    expect(proxy(new NextRequest("http://localhost/privacy")).headers.get("x-middleware-next")).toBe("1");
+    expect(proxy(new NextRequest("http://localhost/privacy/x")).status).toBe(307);
+  });
+
   it("passes requests that carry a valid session cookie", () => {
     expect(proxy(withCookie("http://localhost/bank")).headers.get("x-middleware-next")).toBe("1");
     expect(proxy(withCookie("http://localhost/api/bank/sets")).headers.get("x-middleware-next")).toBe("1");

@@ -136,9 +136,16 @@ export function AppSidebar({ open, onClose }: AppSidebarProps) {
         </div>
       </nav>
 
-      {/* Google account — pinned to bottom */}
+      {/* Google account and privacy notice — pinned to bottom */}
       <div className="border-t p-3">
         <GoogleAuthButton />
+        <Link
+          href="/privacy"
+          onClick={onClose}
+          className="mt-2 block px-3 text-xs text-sidebar-foreground/50 hover:text-sidebar-foreground"
+        >
+          Privacy notice
+        </Link>
       </div>
     </>
   );
